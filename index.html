@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>アスペクト比 画像 クロップ ツール</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  body { background: #0f172a; }
+  .ratio-card { transition: all 0.2s; }
+  .ratio-card:hover { transform: translateY(-2px); }
+  .crop-container { position: relative; overflow: hidden; }
+  .image-area { position: absolute; }
+  .crop-box { position: absolute; border: 3px solid #60a5fa; box-shadow: 0 0 0 9999px rgba(0,0,0,0.6); pointer-events: none; }
+  .grid-line-h { position: absolute; left: 0; right: 0; border-top: 1px dashed rgba(255,255,255,0.3); }
+  .grid-line-v { position: absolute; top: 0; bottom: 0; border-left: 1px dashed rgba(255,255,255,0.3); }
+  .cut-badge { background: rgba(239,68,68,0.85); color: white; font-size: 9px; padding: 1px 4px; border-radius: 3px; }
+</style>
+</head>
+<body class="min-h-screen text-white">
+<div class="max-w-screen-xl mx-auto px-4 py-8">
+  <header class="text-center mb-8">
+    <h1 class="text-2xl font-bold text-blue-300">✂️ アスペクト比 クロップ ツール</h1>
+    <p class="text-slate-400 text-sm mt-1">SNS / OGP / サムネイル比較</p>
+  </header>
+
+  <!-- Controls -->
+  <div class="bg-slate-800 rounded-2xl p-5 mb-6 grid sm:grid-cols-2 gap-4">
+    <div>
+      <label class="text-sm text-slate-400 block mb-2" for="img-url">画像URL（オプション）</label>
+      <div class="flex gap-2">
+        <input type="text" id="img-url" placeholder="https://... または空欄で色を使用"
+          class="flex-1 bg-slate-700 text-white text-sm px-4 py-2 rounded-xl border border-slate-600 focus:border-blue-500 outline-none">
+        <button onclick="applyImage()" class="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-xl text-sm transition-colors">適用</button>
+      </div>
+      <div class="text-xs text-slate-500 mt-1">※ URLが空欄の場合は下の色が使われます</div>
+    </div>
+    <div>
+      <label class="text-sm text-slate-400 block mb-2" for="bg-color">背景色（プレースホルダー）</label>
+      <div class="flex items-center gap-3">
+        <input type="color" id="bg-color" value="#4f46e5" class="w-10 h-10 rounded cursor-pointer border-0 bg-transparent">
+        <input type="text" id="bg-color-hex" value="#4f46e5" maxlength="7"
+          class="flex-1 bg-slate-700 text-white px-4 py-2 rounded-xl border border-slate-600 focus:border-blue-500 outline-none font-mono text-sm">
+        <button onclick="applyColor()" class="bg-slate-600 hover:bg-slate-500 text-white px-4 py-2 rounded-xl text-sm transition-colors">適用</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Filter by platform -->
+  <div class="flex flex-wrap gap-2 mb-5">
+    <span class="text-xs text-slate-400 self-center mr-1">フィルター:</span>
+    <button onclick="filterPlatform('all')" class="platform-btn bg-blue-600 text-white px-3 py-1 rounded-full text-xs" data-platform="all">すべて</button>
+    <button onclick="filterPlatform('twitter')" class="platform-btn bg-slate-700 text-slate-300 px-3 py-1 rounded-full text-xs" data-platform="twitter">𝕏 Twitter/X</button>
+    <button onclick="filterPlatform('instagram')" class="platform-btn bg-slate-700 text-slate-300 px-3 py-1 rounded-full text-xs" data-platform="instagram">📸 Instagram</button>
+    <button onclick="filterPlatform('youtube')" class="platform-btn bg-slate-700 text-slate-300 px-3 py-1 rounded-full text-xs" data-platform="youtube">▶️ YouTube</button>
+    <button onclick="filterPlatform('og')" class="platform-btn bg-slate-700 text-slate-300 px-3 py-1 rounded-full text-xs" data-platform="og">🔗 OGP/SNS</button>
+    <button onclick="filterPlatform('line')" class="platform-btn bg-slate-700 text-slate-300 px-3 py-1 rounded-full text-xs" data-platform="line">💬 LINE</button>
+  </div>
+
+  <!-- Cards grid -->
+  <div id="ratio-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4"></div>
+
+  <!-- Reference table -->
+  <div class="mt-8 bg-slate-800 rounded-2xl p-5">
+    <h2 class="font-semibold text-slate-200 mb-4">📐 推奨サイズ一覧</h2>
+    <div class="overflow-x-auto">
+      <table class="w-full text-xs text-slate-300">
+        <thead>
+          <tr class="text-slate-400 border-b border-slate-700">
+            <th class="text-left py-2 pr-4">プラットフォーム</th>
+            <th class="text-left py-2 pr-4">用途</th>
+            <th class="text-left py-2 pr-4">アスペクト比</th>
+            <th class="text-left py-2">推奨サイズ</th>
+          </tr>
+        </thead>
+        <tbody id="ref-table-body"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script>
+const RATIOS = [
+  { id:'tw-card', platform:'twitter', name:'Twitter/X カード', ratio:[16,9], size:'1200×675', color:'#1DA1F2', icon:'𝕏' },
+  { id:'tw-profile', platform:'twitter', name:'Twitter/X プロフィール', ratio:[1,1], size:'400×400', color:'#1DA1F2', icon:'𝕏' },
+  { id:'ig-square', platform:'instagram', name:'Instagram スクエア', ratio:[1,1], size:'1080×1080', color:'#E1306C', icon:'📸' },
+  { id:'ig-portrait', platform:'instagram', name:'Instagram ポートレート', ratio:[4,5], size:'1080×1350', color:'#E1306C', icon:'📸' },
+  { id:'ig-story', platform:'instagram', name:'Instagram ストーリー', ratio:[9,16], size:'1080×1920', color:'#E1306C', icon:'📸' },
+  { id:'yt-thumb', platform:'youtube', name:'YouTube サムネイル', ratio:[16,9], size:'1280×720', color:'#FF0000', icon:'▶️' },
+  { id:'yt-art', platform:'youtube', name:'YouTube チャンネルアート', ratio:[2560,1440], size:'2560×1440', color:'#FF0000', icon:'▶️' },
+  { id:'ogp', platform:'og', name:'OGP (Facebook/Twitter)', ratio:[1200,630], size:'1200×630', color:'#4267B2', icon:'🔗' },
+  { id:'fb-cover', platform:'og', name:'Facebook カバー写真', ratio:[820,312], size:'820×312', color:'#4267B2', icon:'📘' },
+  { id:'line-icon', platform:'line', name:'LINE アイコン', ratio:[1,1], size:'640×640', color:'#00B900', icon:'💬' },
+  { id:'line-bg', platform:'line', name:'LINE 背景', ratio:[9,16], size:'800×800', color:'#00B900', icon:'💬' },
+  { id:'pinterest', platform:'og', name:'Pinterest ピン', ratio:[2,3], size:'1000×1500', color:'#E60023', icon:'📌' },
+];
+
+let imageUrl = '';
+let bgColor = '#4f46e5';
+let currentFilter = 'all';
+
+// Card preview size constraints
+const PREVIEW_MAX_W = 220;
+const PREVIEW_MAX_H = 160;
+
+function calcPreviewDimensions(rw, rh) {
+  // Scale to fit within PREVIEW_MAX_W x PREVIEW_MAX_H
+  let w = rw, h = rh;
+  const scaleW = PREVIEW_MAX_W / w;
+  const scaleH = PREVIEW_MAX_H / h;
+  const scale = Math.min(scaleW, scaleH, 1);
+  return { w: Math.round(w * scale), h: Math.round(h * scale) };
+}
+
+function renderCards() {
+  const grid = document.getElementById('ratio-grid');
+  const filtered = currentFilter === 'all' ? RATIOS : RATIOS.filter(r => r.platform === currentFilter);
+  grid.innerHTML = '';
+
+  filtered.forEach(r => {
+    const [rw, rh] = r.ratio;
+    const { w: pw, h: ph } = calcPreviewDimensions(rw, rh);
+    // Determine crop overlay for "image" representation
+    // Source image is always 16:9 concept → figure crop region
+    const srcAspect = 16/9;
+    const dstAspect = rw/rh;
+
+    let cropW, cropH, cropX, cropY;
+    // We display a color block of pw×ph
+    // Simulate what portion of a 16:9 source would be used
+    if (dstAspect > srcAspect) {
+      // Destination is wider → crop top/bottom
+      cropW = pw;
+      cropH = Math.round(pw / srcAspect);
+      cropX = 0;
+      cropY = Math.round((ph - cropH) / 2);
+    } else if (dstAspect < srcAspect) {
+      // Destination is taller → crop left/right
+      cropH = ph;
+      cropW = Math.round(ph * srcAspect);
+      cropX = Math.round((pw - cropW) / 2);
+      cropY = 0;
+    } else {
+      cropW = pw; cropH = ph; cropX = 0; cropY = 0;
+    }
+
+    const isCropped = cropX !== 0 || cropY !== 0 || cropW !== pw || cropH !== ph;
+    const cutNote = isCropped ? (dstAspect > srcAspect ? '上下がカット' : '左右がカット') : '全体が使われます';
+
+    const imgStyle = imageUrl
+      ? `background-image: url('${imageUrl}'); background-size: cover; background-position: center;`
+      : `background: ${bgColor};`;
+
+    const card = document.createElement('div');
+    card.className = 'ratio-card bg-slate-800 rounded-2xl p-4';
+    card.setAttribute('role', 'figure');
+    card.setAttribute('aria-label', r.name);
+    card.innerHTML = `
+      <div class="flex items-center gap-2 mb-3">
+        <span class="text-sm">${r.icon}</span>
+        <span class="text-sm font-semibold text-slate-200">${r.name}</span>
+      </div>
+      <div class="flex justify-center mb-3">
+        <div class="crop-container" style="width:${pw}px;height:${ph}px;${imgStyle}border-radius:6px;overflow:hidden;">
+          ${isCropped ? `
+          <div style="position:absolute;left:${cropX > 0 ? '0' : 'auto'};right:${cropX > 0 ? 'auto' : '0'};top:${cropY > 0 ? '0' : 'auto'};bottom:${cropY > 0 ? 'auto' : '0'};
+            ${cropX > 0 ? `width:${Math.abs(cropX)}px;height:100%;background:rgba(0,0,0,0.55);` : `width:100%;height:${Math.abs(cropY)}px;background:rgba(0,0,0,0.55);`}
+            display:flex;align-items:center;justify-content:center;">
+            <span class="cut-badge">カット</span>
+          </div>
+          ${cropX > 0 ? `<div style="position:absolute;right:0;top:0;width:${Math.abs(cropX)}px;height:100%;background:rgba(0,0,0,0.55);display:flex;align-items:center;justify-content:center;"><span class="cut-badge">カット</span></div>` : ''}
+          ${cropY > 0 ? `<div style="position:absolute;bottom:0;left:0;width:100%;height:${Math.abs(cropY)}px;background:rgba(0,0,0,0.55);display:flex;align-items:center;justify-content:center;"><span class="cut-badge">カット</span></div>` : ''}
+          <div style="position:absolute;left:${cropX > 0 ? Math.abs(cropX) : 0}px;top:${cropY > 0 ? Math.abs(cropY) : 0}px;width:${Math.min(cropW,pw)}px;height:${Math.min(cropH,ph)}px;border:2px solid #60a5fa;pointer-events:none;box-sizing:border-box;"></div>
+          ` : '<div style="position:absolute;inset:0;border:2px solid #4ade80;pointer-events:none;border-radius:4px;"></div>'}
+        </div>
+      </div>
+      <div class="space-y-1 text-xs">
+        <div class="flex justify-between">
+          <span class="text-slate-400">アスペクト比</span>
+          <span class="text-white font-mono">${rw}:${rh}</span>
+        </div>
+        <div class="flex justify-between">
+          <span class="text-slate-400">推奨サイズ</span>
+          <span class="text-blue-300 font-mono">${r.size}</span>
+        </div>
+        <div class="flex justify-between items-center">
+          <span class="text-slate-400">クロップ</span>
+          <span class="${isCropped ? 'text-red-400' : 'text-green-400'}">${cutNote}</span>
+        </div>
+      </div>
+    `;
+    grid.appendChild(card);
+  });
+
+  // Reference table
+  const tbody = document.getElementById('ref-table-body');
+  tbody.innerHTML = RATIOS.map(r => `
+    <tr class="border-b border-slate-700/50 hover:bg-slate-700/20">
+      <td class="py-2 pr-4">${r.icon} ${r.name.replace(r.icon+' ','')}</td>
+      <td class="py-2 pr-4 text-slate-400">${getPlatformLabel(r.platform)}</td>
+      <td class="py-2 pr-4 font-mono text-blue-300">${r.ratio[0]}:${r.ratio[1]}</td>
+      <td class="py-2 font-mono">${r.size}px</td>
+    </tr>
+  `).join('');
+}
+
+function getPlatformLabel(p) {
+  const m = {twitter:'Twitter/X',instagram:'Instagram',youtube:'YouTube',og:'OGP/Facebook',line:'LINE'};
+  return m[p] || p;
+}
+
+function filterPlatform(p) {
+  currentFilter = p;
+  document.querySelectorAll('.platform-btn').forEach(b => {
+    const active = b.dataset.platform === p;
+    b.classList.toggle('bg-blue-600', active);
+    b.classList.toggle('text-white', active);
+    b.classList.toggle('bg-slate-700', !active);
+    b.classList.toggle('text-slate-300', !active);
+  });
+  renderCards();
+}
+
+function applyImage() {
+  imageUrl = document.getElementById('img-url').value.trim();
+  renderCards();
+}
+
+function applyColor() {
+  bgColor = document.getElementById('bg-color-hex').value || document.getElementById('bg-color').value;
+  imageUrl = '';
+  document.getElementById('img-url').value = '';
+  renderCards();
+}
+
+document.getElementById('bg-color').addEventListener('input', e => {
+  document.getElementById('bg-color-hex').value = e.target.value;
+});
+document.getElementById('bg-color-hex').addEventListener('input', e => {
+  if (/^#[0-9a-fA-F]{6}$/.test(e.target.value)) {
+    document.getElementById('bg-color').value = e.target.value;
+  }
+});
+
+renderCards();
+</script>
+</body>
+</html>
